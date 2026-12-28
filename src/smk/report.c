@@ -252,6 +252,39 @@ uint8_t biton(uint8_t bits)
     return n;
 }
 
+void keyboard_send_keycode(uint16_t qcode, bool pressed)
+{
+    if (IS_MODIFIER_KEYCODE(qcode)) {
+        if (pressed) {
+            add_mods(MOD_BIT((uint8_t)(qcode & 0xFF)));
+        } else {
+            del_mods(MOD_BIT((uint8_t)(qcode & 0xFF)));
+        }
+        send_keyboard_report();
+        return;
+    }
+
+    if (IS_BASIC_KEYCODE(qcode)) {
+        if (pressed) {
+            add_key((uint8_t)(qcode & 0xFF));
+        } else {
+            del_key((uint8_t)(qcode & 0xFF));
+        }
+        send_keyboard_report();
+        return;
+    }
+
+    if (IS_SYSTEM_KEYCODE(qcode)) {
+        host_system_send(pressed ? keycode_to_system(qcode) : 0);
+        return;
+    }
+
+    if (IS_CONSUMER_KEYCODE(qcode)) {
+        host_consumer_send(pressed ? keycode_to_consumer(qcode) : 0);
+        return;
+    }
+}
+
 uint16_t keycode_to_system(uint8_t key)
 {
     switch (key) {

@@ -104,6 +104,9 @@ void main(void)
 
         kb_update_switches();
         kb_update();
+#ifdef VIA_ENABLE
+        via_macro_task(); // play a queued macro, keeping the radio and watchdog fed
+#endif
         matrix_task();
 
         indicators_render();

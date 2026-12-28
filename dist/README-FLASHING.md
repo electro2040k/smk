@@ -1,8 +1,9 @@
 # Leobog Hi75C Pro — SMK firmware with VIA support
 
 Built from the open-source **SMK** firmware, branch `leobog-hi75c-pro-via`
-(PR karstx/smk#91 work), commit `b4b299b8adedaf12786432fae4c192314778be26`
-(2026-12-22), GPL-2.0. Source clone: `C:\Users\Legioi7\Documents\DT1301\hi75c-pro-via-firmware`.
+(PR karstx/smk#91 work, base commit `b4b299b8adedaf12786432fae4c192314778be26`,
+2026-12-22), with VIA macro support added, GPL-2.0. Source clone:
+`C:\Users\Legioi7\Documents\DT1301\hi75c-pro-via-firmware`.
 
 - MCU: SinoWealth SH68F90A / BYK916 (8051)
 - USB IDs: `258a:010c`
@@ -19,9 +20,10 @@ Built from the open-source **SMK** firmware, branch `leobog-hi75c-pro-via`
 | `via.json` | VIA definition (keymap/layout, Lighting menu, custom keycodes). Load in usevia.app. |
 | `SHA256SUMS.txt` | Hashes of the files above. |
 
-Image details: 29,209 payload bytes, addresses `0x0000`–`0x725B`. The stock
-bootloader lives at `0xF000`–`0xFFFF`; the VIA keymap store is reserved at
-`0xE800`–`0xEBFF` and settings at `0xEC00+`. This image touches none of those.
+Image details: 31,635 payload bytes, addresses `0x0000`–`0x7BD5`. The stock
+bootloader lives at `0xF000`–`0xFFFF`; the VIA macro store is reserved at
+`0xE400`–`0xE7FF`, the keymap store at `0xE800`–`0xEBFF`, and settings at
+`0xEC00+`. This image touches none of those.
 
 ## Before flashing
 
@@ -59,6 +61,8 @@ sinowisp.exe write --format ihex -d leobog-hi75c-pro --reboot true --force leobo
 
 - This writes **application flash only** through the existing stock ISP
   bootloader. The stock bootloader at `0xF000`–`0xFFFF` is preserved.
+- sinowisp programs the whole application region up to `0xEFFF`, so reflashing
+  firmware clears saved VIA keymap, macros and lighting settings back to defaults.
 - Do **not** flash `leobog-hi75c-pro_default_full.hex` with sinowisp. The
   `*_full.hex` image includes a replacement bootloader and is only for ICP
   programming with `sinodude` + an Arduino/SinoLink (see repo
@@ -89,6 +93,10 @@ What works:
   `Backlight +/-`, `Effect speed +/-`, `Backlight colour`, `Knob light`.
 - **Lighting** page: effect, brightness, speed, colour and knob light,
   applied immediately and saved with VIA's save.
+- **Macros** page (VIA protocol 12): 16 macro slots (`QK_MACRO_0`–`QK_MACRO_15`)
+  sharing a 1008-byte buffer, stored in flash. ASCII text (US layout, Shift
+  where needed), key taps, key down/up actions and millisecond delays are sent
+  as normal keyboard reports in USB, 2.4 GHz and Bluetooth modes.
 
 Limits of this firmware/branch:
 
@@ -96,11 +104,13 @@ Limits of this firmware/branch:
   press is the key at matrix row 0, column 14 and is remappable.
 - No VIA layout options and no bootloader-jump command.
 - SMK implements `MO(n)` on the base layer, plain keys, modifiers,
-  system/consumer keys and the board's custom keys. Other QMK keycodes VIA
-  offers (layer toggles, mod-tap, macros, etc.) do nothing. Macros are
-  reported as unsupported.
+  system/consumer keys, macro keys and the board's custom keys. Other QMK
+  keycodes VIA offers (layer toggles, mod-tap, etc.) do nothing.
+- Macro playback is synchronous: new key presses are not scanned while a
+  macro is running, and a delay action can run up to 9999 ms. Macros use
+  QMK's US ASCII table; non-US characters are not mapped.
 - `Fn+Esc` held 3 s on the keyboard (factory reset) restores the compiled
-  keymap/lighting defaults.
+  keymap/lighting defaults and clears all macros.
 
 ## Restoring the stock firmware
 

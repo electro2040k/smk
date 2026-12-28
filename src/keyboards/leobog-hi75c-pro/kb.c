@@ -252,6 +252,7 @@ static void factory_reset(void)
     indicators_factory_reset(); // lighting defaults, saves
 #ifdef VIA_ENABLE
     via_keymap_reset(); // the compiled keymap, saved by via_task
+    via_macro_reset();  // and no macros
 #endif
     if (conn_mode == RF_UART_BT) {
         rf_uart_set_mode(RF_UART_BT, 1);

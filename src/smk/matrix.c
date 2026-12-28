@@ -59,39 +59,6 @@ static uint16_t resolve_keycode(uint16_t base, uint8_t row, uint8_t col)
     return (overlay == KC_TRANSPARENT) ? base : overlay;
 }
 
-static void send_keycode(uint16_t qcode, bool pressed)
-{
-    if (IS_MODIFIER_KEYCODE(qcode)) {
-        if (pressed) {
-            add_mods(MOD_BIT((uint8_t)(qcode & 0xFF)));
-        } else {
-            del_mods(MOD_BIT((uint8_t)(qcode & 0xFF)));
-        }
-        send_keyboard_report();
-        return;
-    }
-
-    if (IS_BASIC_KEYCODE(qcode)) {
-        if (pressed) {
-            add_key((uint8_t)(qcode & 0xFF));
-        } else {
-            del_key((uint8_t)(qcode & 0xFF));
-        }
-        send_keyboard_report();
-        return;
-    }
-
-    if (IS_SYSTEM_KEYCODE(qcode)) {
-        host_system_send(pressed ? keycode_to_system(qcode) : 0);
-        return;
-    }
-
-    if (IS_CONSUMER_KEYCODE(qcode)) {
-        host_consumer_send(pressed ? keycode_to_consumer(qcode) : 0);
-        return;
-    }
-}
-
 static void process_key_state(uint8_t row, uint8_t col, bool pressed)
 {
     const uint16_t base = KEYMAP_AT(default_layer, row, col);
@@ -108,6 +75,15 @@ static void process_key_state(uint8_t row, uint8_t col, bool pressed)
 
     const uint16_t qcode = resolve_keycode(base, row, col);
 
+#ifdef VIA_ENABLE
+    if (IS_QK_MACRO(qcode)) {
+        if (pressed) {
+            via_macro_request((uint8_t)(qcode - QK_MACRO));
+        }
+        return;
+    }
+#endif
+
     if (!kb_process_record(qcode, pressed)) {
         return;
     }
@@ -116,7 +92,7 @@ static void process_key_state(uint8_t row, uint8_t col, bool pressed)
         return;
     }
 
-    send_keycode(qcode, pressed);
+    keyboard_send_keycode(qcode, pressed);
 }
 
 void matrix_scan_full(void)

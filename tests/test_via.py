@@ -32,7 +32,10 @@ KC_ESC, KC_A, KC_B, KC_TRNS = 0x0029, 0x0004, 0x0005, 0x0001
 MO_1 = 0x5221
 QK_KB_5 = 0x7E05  # KB_RESET, Fn+Esc on this board
 
-STORE_ADDR = 0xE800  # two sectors below the settings sector at 0xEC00
+STORE_ADDR = 0xE800  # keymap: two sectors below the settings sector at 0xEC00
+MACRO_STORE_ADDR = 0xE400  # macros: the two sectors below the keymap
+MACRO_COUNT = 16
+MACRO_SIZE = 1008  # 16 slots, 28-byte VIA transfer chunks times 36
 
 
 def symbols():
@@ -80,6 +83,7 @@ class Via:
         self.u = self.s.u
         self.u.cmd("set mem rom 0x%x 0x22" % self.sym["delay_us"])  # RET
         self.u.cmd("set mem rom 0x%x 0x22" % self.sym["delay_ms"])
+        self.u.cmd("set mem rom 0x%x 0x22" % self.sym["kb_update"])  # no board hardware in these tests
         self.s.setup(set_address(5)).setup(set_configuration(1))
         # the session parks right after init(); main() loads the keymap after that
         self.call("via_init")
@@ -139,6 +143,13 @@ class Via:
     def keycode(self, layer, row, col):
         r = self.command(0x04, layer, row, col)
         return r[4] << 8 | r[5]
+
+    def play_macro(self, slot):
+        """Queue macro `slot`, run it, and return the keyboard-interface reports it sent."""
+        before = len(self.ep_reports(2))
+        self.call("via_macro_request", dptr=slot)
+        self.call("via_macro_task")
+        return self.ep_reports(2)[before:]
 
 
 class TestDescriptors(unittest.TestCase):
@@ -263,6 +274,122 @@ class TestViaProtocol(unittest.TestCase):
         self.v.s.setup(set_report_output(0, 0, 32))
         ep0con = self.v.u.get_sfr(EP0CON)
         self.assertEqual(ep0con & (IEP0STL | OEP0STL), IEP0STL | OEP0STL)
+
+
+class TestMacros(unittest.TestCase):
+    def setUp(self):
+        self.v = Via()
+
+    def tearDown(self):
+        self.v.close()
+
+    def put(self, offset, data):
+        self.v.command(0x0F, offset >> 8, offset & 0xFF, len(data), *data)
+
+    def get(self, offset, size):
+        return self.v.command(0x0E, offset >> 8, offset & 0xFF, size)
+
+    def key_events(self, reports):
+        for r in reports:
+            self.assertEqual(len(r), 9, reports)
+            self.assertEqual(r[0], REPORT_ID_KEYBOARD, reports)
+        return [(r[1], r[3:9]) for r in reports]
+
+    def test_count_and_buffer_size(self):
+        self.assertEqual(self.v.command(0x0C)[:2], [0x0C, MACRO_COUNT])
+        self.assertEqual(self.v.command(0x0D)[:3], [0x0D, MACRO_SIZE >> 8, MACRO_SIZE & 0xFF])
+
+    def test_buffer_starts_empty(self):
+        r = self.get(0, 4)
+        self.assertEqual(r[:8], [0x0E, 0x00, 0x00, 4, 0, 0, 0, 0])
+
+    def test_get_clamps_at_the_end_of_the_buffer(self):
+        self.put(MACRO_SIZE - 3, [0x11, 0x22, 0x00])
+        r = self.get(MACRO_SIZE - 3, 28)
+        self.assertEqual(r[:8], [0x0E, 0x03, 0xED, 28, 0x11, 0x22, 0x00, 0])
+
+    def test_write_is_saved_after_via_sentinel_is_cleared(self):
+        self.put(MACRO_SIZE - 1, [0xFF])  # VIA marks the buffer being written
+        self.assertEqual(self.v.rom(MACRO_STORE_ADDR, 2), [0xFF, 0xFF], "no save while writing")
+        self.put(0, [ord("h"), ord("i"), ord("!"), 0])
+        self.assertEqual(self.get(0, 4)[4:8], [ord("h"), ord("i"), ord("!"), 0])
+        self.assertEqual(self.v.rom(MACRO_STORE_ADDR, 2), [0xFF, 0xFF], "still no save")
+        self.assertEqual(self.v.play_macro(0), [], "the sentinel disables playback")
+
+        self.put(MACRO_SIZE - 1, [0])  # finished: write the whole record
+        rom = self.v.rom(MACRO_STORE_ADDR, 12)
+        self.assertEqual(rom[:8], [ord("V"), ord("M"), 1, MACRO_COUNT,
+                                   MACRO_SIZE >> 8, MACRO_SIZE & 0xFF, 0xF2, 0x00])
+        self.assertEqual(rom[8:12], [ord("h"), ord("i"), ord("!"), 0])
+
+    def test_macro_reset_clears_macros_and_keeps_keymap(self):
+        self.v.command(0x05, 0, 0, 0, KC_A >> 8, KC_A & 0xFF)
+        self.put(0, [ord("h"), ord("i"), 0])
+        self.assertEqual(self.v.command(0x10)[0], 0x10)
+        self.assertEqual(self.get(0, 3)[4:7], [0, 0, 0])
+        self.assertEqual(self.v.rom(MACRO_STORE_ADDR, 8),
+                         [ord("V"), ord("M"), 1, MACRO_COUNT, MACRO_SIZE >> 8, MACRO_SIZE & 0xFF, 0, 0])
+        self.assertEqual(self.v.keycode(0, 0, 0), KC_A)
+        keyrom = self.v.rom(STORE_ADDR, 10)
+        self.assertEqual(keyrom[:6], [ord("V"), ord("I"), 1, 4, 6, 15])
+        self.assertEqual(keyrom[8:10], [KC_A >> 8, KC_A & 0xFF])
+
+    def test_eeprom_reset_clears_keymap_and_macros(self):
+        self.v.command(0x05, 0, 0, 0, KC_A >> 8, KC_A & 0xFF)
+        self.put(0, [ord("h"), 0])
+        self.v.command(0x0A)
+        self.assertEqual(self.v.keycode(0, 0, 0), KC_ESC)
+        self.assertEqual(self.get(0, 3)[4:7], [0, 0, 0])
+
+    def test_macro_record_reloads_and_corrupt_record_falls_back_empty(self):
+        self.put(0, [ord("h"), ord("i"), 0])
+        self.v.call("via_init")
+        self.assertEqual(self.get(0, 3)[4:7], [ord("h"), ord("i"), 0])
+        self.v.u.cmd("set mem rom 0x%x 0x00" % (MACRO_STORE_ADDR + 8))  # corrupt 'h', checksum fails
+        self.v.call("via_init")
+        self.assertEqual(self.get(0, 3)[4:7], [0, 0, 0])
+
+    def test_playback_sends_ascii_taps_and_parses_delays(self):
+        # "A", delay 2|, "B", tap KC_2, then a delay ending at the end of the stream
+        stream = [ord("A"), 0x01, 0x04, ord("2"), ord("|"),
+                  ord("B"), 0x01, 0x01, 0x1F,
+                  0x01, 0x04, ord("3")]
+        self.put(0, stream)
+        self.assertEqual(self.key_events(self.v.play_macro(0)), [
+            (0, [0x04, 0, 0, 0, 0, 0]),
+            (0, [0, 0, 0, 0, 0, 0]),
+            (0, [0x05, 0, 0, 0, 0, 0]),
+            (0, [0, 0, 0, 0, 0, 0]),
+            (0, [0x1F, 0, 0, 0, 0, 0]),
+            (0, [0, 0, 0, 0, 0, 0]),
+        ])
+
+    def test_playback_down_and_up_hold_a_modifier(self):
+        stream = [0x01, 0x02, 0xE0, ord("a"), 0x01, 0x03, 0xE0]
+        self.put(0, stream)
+        self.assertEqual(self.key_events(self.v.play_macro(0)), [
+            (0x01, [0, 0, 0, 0, 0, 0]),
+            (0x01, [0x04, 0, 0, 0, 0, 0]),
+            (0x01, [0, 0, 0, 0, 0, 0]),
+            (0x00, [0, 0, 0, 0, 0, 0]),
+        ])
+
+    def test_slots_are_terminated_streams_and_ascii_shifts_work(self):
+        # slot 0 empty, slot 1 "h", slot 2 "!", slots 3.. empty
+        self.put(0, [0, ord("h"), 0, ord("!"), 0])
+        self.assertEqual(self.v.play_macro(0), [])
+        self.assertEqual(self.key_events(self.v.play_macro(1)), [
+            (0, [0x0B, 0, 0, 0, 0, 0]),
+            (0, [0, 0, 0, 0, 0, 0]),
+        ])
+        self.assertEqual(self.key_events(self.v.play_macro(2)), [
+            (0x02, [0, 0, 0, 0, 0, 0]),
+            (0x02, [0x1E, 0, 0, 0, 0, 0]),
+            (0x02, [0, 0, 0, 0, 0, 0]),
+            (0x00, [0, 0, 0, 0, 0, 0]),
+        ])
+        self.assertEqual(self.v.play_macro(3), [])
+        self.assertEqual(self.v.play_macro(MACRO_COUNT), [], "no slot past the count")
 
 
 class TestBoot(unittest.TestCase):

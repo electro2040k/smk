@@ -22,9 +22,11 @@ of `258a:010c` must be accessible to the user (a `uaccess` udev rule).
 - *Lighting* page: effect, brightness (0-255), speed (1-16), colour (Red, Pink, Purple, Blue,
   Cyan, Green, Lime, Orange, White) and knob light on/off, the same settings the Fn keys change; changes show at once
   and are saved when VIA saves them
+- *Macros* page: 16 slots (`QK_MACRO_0`–`QK_MACRO_15`) sharing a 1008-byte buffer, stored in
+  flash; ASCII text, tap/down/up keycode actions and ms delays
 - the knob's turn is fixed to volume; its push is the key at row 0, column 14
-- the keymap lives in flash at `0xE800` (two sectors below the settings sector); Fn+Esc held 3 s
-  restores the compiled one
+- the macro store lives at `0xE400`–`0xE7FF` and the keymap at `0xE800`–`0xEBFF`; Fn+Esc held
+  3 s restores the compiled keymap and clears macros
 - VIA only reaches the keyboard over USB; edits apply in every mode
 
 ## Pin map
@@ -190,7 +192,7 @@ link command again.
 | --- | --- |
 | Fn+1 / 2 / 3 | Bluetooth slot (switch on Bluetooth): tap selects, hold 3 s pairs |
 | Fn+` | 2.4G (switch on 2.4G): hold 3 s pairs the dongle |
-| Fn+Esc | hold 3 s: factory reset (SMK: lighting defaults, Bluetooth slot 1, Win lock off, compiled keymap; pairings are kept) |
+| Fn+Esc | hold 3 s: factory reset (SMK: lighting defaults, Bluetooth slot 1, Win lock off, compiled keymap and no macros; pairings are kept) |
 | Fn+LWin | Win lock (SMK: the LWin key shows red; not saved) |
 | Fn+G | hold 8 s: sends `01 04 03` (purpose unknown) |
 | Fn+knob press | SMK only: knob lighting on/off (the purple glow and the confirm flashes; saved) |

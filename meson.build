@@ -166,8 +166,9 @@ foreach keyboard, board : keyboards
         '-DFREQ_SYS=@0@'.format(spec['freq_sys']),
     ]
 
-    # VIA (src/via): optional, per board. Its keymap gets two flash sectors of its
-    # own, just below the settings sector.
+    # VIA (src/via): optional, per board. Its keymap keeps the two flash sectors
+    # just below the settings sector; macros get the two sectors just below that,
+    # so an existing saved keymap stays where it is when macros are added.
     via = options.get('via', '0') == '1'
 
     if spec['settings_store'] == 'flash'
@@ -175,10 +176,15 @@ foreach keyboard, board : keyboards
         code_end = settings_addr
         if via
             via_store_size = 2 * spec['sector_size']
-            code_end = settings_addr - via_store_size
+            via_macro_store_size = 2 * spec['sector_size']
+            via_store_addr = settings_addr - via_store_size
+            via_macro_store_addr = via_store_addr - via_macro_store_size
+            code_end = via_macro_store_addr
             platform_cc_args += [
-                '-DVIA_STORE_ADDR=@0@u'.format(code_end),
+                '-DVIA_STORE_ADDR=@0@u'.format(via_store_addr),
                 '-DVIA_STORE_SIZE=@0@u'.format(via_store_size),
+                '-DVIA_MACRO_STORE_ADDR=@0@u'.format(via_macro_store_addr),
+                '-DVIA_MACRO_STORE_SIZE=@0@u'.format(via_macro_store_size),
             ]
         endif
         platform_cc_args += [

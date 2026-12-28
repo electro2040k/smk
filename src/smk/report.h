@@ -67,6 +67,9 @@ extern report_nkro_t     nkro_report;
 
 void send_keyboard_report();
 
+// Press or release a QMK keycode (modifier, basic, system or consumer).
+void keyboard_send_keycode(uint16_t qcode, bool pressed);
+
 void add_key_to_report(report_keyboard_t *keyboard_report, uint8_t key);
 void del_key_from_report(report_keyboard_t *keyboard_report, uint8_t key);
 void clear_keys_from_report(report_keyboard_t *keyboard_report);
